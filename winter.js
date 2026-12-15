@@ -8,10 +8,11 @@ const today = () => dateAt(Date.now());
 const stamp = ms => {const s=new Date(ms+32400000).toISOString();return s.slice(5,10).replace('-','.')+' '+s.slice(11,16)};
 const first = Math.max(0,dates.indexOf(today()));
 let active=first, selectedMode='auto';
+// Namba, Japan · Open-Meteo daily forecast saved 2026-12-16 00:39 JST.
 const base = [
- ['sun','대체로 맑음',14,9],['rain','비',14,8],['sun','대체로 맑음',15,6],['cloud','대체로 흐림',14,7],
- ['rain','강한 소나기',10,6],['rain','오후 소나기',13,6],['cloud','대체로 흐림',12,6]
-].map(([sky,txt,hi,lo],i)=>({sky,txt,hi,lo,day:dates[i]}));
+ ['cloud','흐림',12,6,12],['rain','비',15,8,100],['cloud','흐림',14,8,0],['rain','이슬비',12,7,33],
+ ['rain','소나기',8,7,98],['rain','이슬비',12,5,49],['cloud','흐림',12,3,10]
+].map(([sky,txt,hi,lo,pop],i)=>({sky,txt,hi,lo,pop,day:dates[i]}));
 const forecasts = base.map(o=>({...o}));
 function sky(code){
  if(code<=1)return ['sun',code?'대체로 맑음':'맑음'];
@@ -42,7 +43,7 @@ function selectDay(i,move=true) {
  const box=$('#temps'), b=box.children[i];
  box.scrollTo({left:b.offsetLeft-(box.clientWidth-b.offsetWidth)/2,behavior:move&&!matchMedia('(prefers-reduced-motion: reduce)').matches?'smooth':'instant'});
  const w=forecasts[i],past=w.day<today(),wet=['rain','storm','snow'].includes(w.sky)||(w.pop??0)>=50;
- const label = w.ms?'Open-Meteo · '+stamp(w.ms)+' 조회':'12.16 출발 전 확인 예보';
+ const label = w.ms?'Open-Meteo · '+stamp(w.ms)+' 조회':'Open-Meteo · 12.16 00:39 저장 예보';
  $('#outlook').innerHTML=`<span><b>${monthDay(i)} (${days[i]})</b> ${w.pop!=null?'최대 강수 확률 '+w.pop+'% · ':''}${wet?(w.sky==='snow'?'눈길에 대비해 미끄럽지 않은 신발을 챙기세요.':'접이식 우산을 챙기고 지하상가 위주로 둘러보세요.'):w.hi-w.lo>=8?'일교차가 '+(w.hi-w.lo)+'°예요. 벗기 쉬운 겉옷과 목도리를 챙기세요.':'밤에는 쌀쌀해요. 야경을 볼 때 입을 따뜻한 겉옷을 챙기세요.'}</span><small>${past?'지난 예보 · ':''}${label} · 일본 시간</small>`;
  renderTrip(i,wet);
 }
@@ -54,7 +55,7 @@ function decodeRow({day,code,hi,lo,pop,ms}){
  if(!valid({day,hi,lo,pop})||!Number.isInteger(code)||code<0||code>99||!Number.isFinite(ms)||ms>Date.now()||dateAt(ms)>day)return null;
  const [s,t]=sky(code);return {sky:s,txt:t,code,hi:Math.round(hi),lo:Math.round(lo),day,ms,pop:Number.isFinite(pop)&&pop>=0&&pop<=100?Math.round(pop):null};
 }
-try{for(const row of JSON.parse(localStorage.getItem(cacheKey)||'[]')){const w=decodeRow(row);if(w&&Date.now()-w.ms<21600000)forecasts[dates.indexOf(w.day)]=w}}catch{}
+try{for(const row of JSON.parse(localStorage.getItem(cacheKey)||'[]')){const w=decodeRow(row);if(w&&(w.day<today()||Date.now()-w.ms<21600000))forecasts[dates.indexOf(w.day)]=w}}catch{}
 async function requestJson(url){
  const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),7000);
  try{const r=await fetch(url,{signal:ctl.signal,cache:'no-store',credentials:'omit'});if(!r.ok)throw Error();return await r.json()}finally{clearTimeout(timer)}
@@ -70,13 +71,14 @@ async function updateWeather(manual=false){
   const rows=d.time.map((day,i)=>decodeRow({day,hi:d.temperature_2m_max[i],lo:d.temperature_2m_min[i],code:d.weather_code[i],pop:d.precipitation_probability_max?.[i],ms:Date.now()})).filter(Boolean);
   if(!rows.length)throw Error();
   rows.forEach(w=>forecasts[dates.indexOf(w.day)]=w);
-  try{localStorage.setItem(cacheKey,JSON.stringify(rows))}catch{}
+  try{localStorage.setItem(cacheKey,JSON.stringify(forecasts.filter(f=>f.ms)))}catch{}
   const focusIdx=document.activeElement?.dataset?.day;
   showWeather();if(focusIdx!=null)$('#temps').children[focusIdx].focus({preventScroll:true});
   if(manual)toast('오사카 최신 예보를 불러왔습니다.');
  }catch{if(manual)toast('예보를 갱신하지 못해 마지막 확인 자료를 표시합니다.')}finally{button.disabled=false}
 }
 $('#wx-refresh').onclick=()=>updateWeather(true);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!$('#wx-refresh').disabled)updateWeather()});
 
 const rail='https://www.nankai.co.jp/kr_railway/access-timetable',park='https://nambaparks.com/facilities',city='https://nambacity.com/information',taka='https://www.takashimaya.co.jp/osaka/businesshours/',walk='https://walk.osaka-chikagai.jp/';
 const venues={
